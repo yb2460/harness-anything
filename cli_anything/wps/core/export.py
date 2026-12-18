@@ -11,7 +11,7 @@ try:
     from cli_anything.wps.utils.wps_backend import (
         find_wps, create_document, save_as, export_pdf,
         close_document, quit_app, get_version,
-        PROGID_MAP,
+        PROGID_MAP, backup_existing, is_ms_backend,
     )
     COM_AVAILABLE = True
 except ImportError:
@@ -184,18 +184,21 @@ def export(
     preset_info = get_preset_info(preset)
     output_path = os.path.abspath(output_path)
 
+    doc_type = preset_info["doc_type"]
+    fmt = preset_info["format"]
+    extension = preset_info["extension"]
+
+    # 确保输出文件有正确的扩展名（先补扩展名再做存在性检查，避免漏检）
+    if not output_path.lower().endswith(extension):
+        output_path = output_path + extension
+
     if os.path.exists(output_path) and not overwrite:
         raise FileExistsError(
             f"输出文件已存在: {output_path}。使用 --overwrite 覆盖。"
         )
 
-    doc_type = preset_info["doc_type"]
-    fmt = preset_info["format"]
-    extension = preset_info["extension"]
-
-    # 确保输出文件有正确的扩展名
-    if not output_path.lower().endswith(extension):
-        output_path = output_path + extension
+    # 覆盖前自动备份原文件，避免数据丢失
+    backup_path = backup_existing(output_path)
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
@@ -204,7 +207,10 @@ def export(
     doc = None
     try:
         app = find_wps(doc_type)
-        app.Visible = False  # 后台运行
+        try:
+            app.Visible = False  # 后台运行（PowerPoint 等应用可能不允许隐藏，忽略即可）
+        except Exception:
+            pass
 
         doc = create_document(app, doc_type)
         _fill_document(doc, project, doc_type)
@@ -223,9 +229,11 @@ def export(
             "extension": extension,
             "preset": preset,
             "file_size": file_size,
-            "method": "wps-com-automation",
+            "method": "office-com-automation" if is_ms_backend(doc_type) else "wps-com-automation",
             "wps_version": get_version(app),
         }
+        if backup_path:
+            result["backup"] = backup_path
 
         close_document(doc, save=False)
         quit_app(app)
@@ -470,10 +478,11 @@ def _fill_impress(doc, project: Dict[str, Any]) -> None:
         return
 
     for si, slide_data in enumerate(slides):
-        if si == 0:
+        # WPS 新建演示自带 1 张空白页；MS PowerPoint 新建时 0 张，需要自行添加
+        if si == 0 and doc.Slides.Count >= 1:
             slide = doc.Slides(1)
         else:
-            slide = doc.Slides.Add(si + 1, 2)  # ppLayoutText = 2
+            slide = doc.Slides.Add(doc.Slides.Count + 1, 2)  # ppLayoutText = 2
 
         # 设置标题和内容（通过占位符）
         title = slide_data.get("title", "")
@@ -481,13 +490,18 @@ def _fill_impress(doc, project: Dict[str, Any]) -> None:
 
         for shape in slide.Shapes:
             try:
-                if shape.Type == 14 and title:  # msoPlaceholder = 14
-                    if "Title" in str(shape.PlaceholderFormat.Type):
-                        shape.TextFrame.TextRange.Text = title
-            except Exception:
-                pass
-            try:
-                if shape.HasTextFrame and content:
+                is_placeholder = (shape.Type == 14)  # msoPlaceholder = 14
+                is_title = False
+                if is_placeholder:
+                    try:
+                        pt = shape.PlaceholderFormat.Type
+                        # MS PowerPoint: ppPlaceholderTitle=1 / CenterTitle=3；WPS 可能返回枚举名
+                        is_title = ("Title" in str(pt)) or (pt in (1, 3))
+                    except Exception:
+                        pass
+                if is_placeholder and is_title and title:
+                    shape.TextFrame.TextRange.Text = title
+                elif shape.HasTextFrame and not is_title and content:
                     shape.TextFrame.TextRange.Text = content
             except Exception:
                 pass

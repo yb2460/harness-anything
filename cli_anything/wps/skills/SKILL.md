@@ -7,16 +7,31 @@ description: "WPS Office CLI — JSON数据驱动PPT自动生成 + 命令行操�
 
 通过 COM 自动化接口操控 WPS Office 的命令行工具。支持 WPS 文字（Writer）、WPS 表格（Calc）和 WPS 演示（Impress）。
 
+## 后端与数据安全
+
+默认后端为 **Microsoft Office**（Word / Excel / PowerPoint）。如需切换：`export CLI_ANYTHING_OFFICE=wps`（`ms` 强制 Office，`auto` 先 WPS 后回退 Office）。
+
+安全保护：
+- 通过 `DispatchEx` 启动独立 Office 进程，不会附着或关闭用户已打开的文档窗口
+- 自动化打开文档时强制禁用宏（`AutomationSecurity=3`），防止文档宏被执行
+- 输出文件已存在时默认拒绝覆盖；加 `--overwrite` 时先把原文件备份到同目录 `.cli-anything-backups/` 下
+- 全程本地 COM 调用，不联网、不上传任何数据
+
+已适配 MS Office 与 WPS 的差异：SaveAs2/SaveAs 调用、各应用 PDF 导出签名、PowerPoint 新建空白演示需手动加页、pptx 格式常量（24）。
+
 ## 前置条件
 
 - **Windows 操作系统**
-- **WPS Office**（已安装，版本 12.0+）
+- **Microsoft Office**（默认后端）或 **WPS Office**（版本 12.0+）
 - **Python 3.10+**
-- **pywin32**：`pip install pywin32`
 
 ## 安装
 
+从仓库源码安装（已含 Microsoft Office 适配与安全补丁）：
+
 ```bash
+git clone https://github.com/2004chu-feng/harness-anything.git
+cd harness-anything
 pip install -e .
 cli-anything-wps --help
 ```
