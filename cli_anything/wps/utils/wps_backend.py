@@ -72,6 +72,61 @@ PROGID_MAP = {
     "wpp": "KWPP.Application",
 }
 
+# Microsoft Office COM ProgID 映射（与 WPS 的 VBA 对象模型高度兼容）
+MS_PROGID_MAP = {
+    "writer": "Word.Application",
+    "wps": "Word.Application",
+    "calc": "Excel.Application",
+    "et": "Excel.Application",
+    "impress": "PowerPoint.Application",
+    "wpp": "PowerPoint.Application",
+}
+
+# 后端选择：CLI_ANYTHING_OFFICE=ms | wps | auto（默认 ms：优先 Microsoft Office）
+OFFICE_BACKEND = os.environ.get("CLI_ANYTHING_OFFICE", "ms").strip().lower()
+
+# 记录每个文档类型实际使用的后端（"wps" 或 "ms"），供 save_as / export_pdf 分支使用
+_ACTIVE_BACKEND = {}
+
+_DOC_TYPE_ALIASES = {
+    "writer": "writer", "wps": "writer", "word": "writer",
+    "calc": "calc", "et": "calc", "excel": "calc",
+    "impress": "impress", "wpp": "impress", "powerpoint": "impress",
+}
+
+
+def _canonical_type(app_type: str) -> str:
+    return _DOC_TYPE_ALIASES.get((app_type or "").lower(), (app_type or "").lower())
+
+
+def is_ms_backend(app_type: str = "writer") -> bool:
+    """当前文档类型是否走 Microsoft Office 后端。"""
+    return _ACTIVE_BACKEND.get(_canonical_type(app_type)) == "ms"
+
+
+def backup_existing(path: str):
+    """覆盖写文件前先备份原文件到同目录的 .cli-anything-backups/ 下。
+
+    返回备份文件的绝对路径；若目标文件不存在则返回 None。
+    """
+    abs_path = os.path.abspath(path)
+    if not os.path.isfile(abs_path):
+        return None
+    import datetime
+    import shutil
+
+    backup_dir = os.path.join(os.path.dirname(abs_path), ".cli-anything-backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = os.path.basename(abs_path)
+    dest = os.path.join(backup_dir, f"{name}.{ts}.bak")
+    idx = 1
+    while os.path.exists(dest):
+        dest = os.path.join(backup_dir, f"{name}.{ts}-{idx}.bak")
+        idx += 1
+    shutil.copy2(abs_path, dest)
+    return dest
+
 # WPS 可执行文件搜索路径
 WPS_PATHS = [
     os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -157,8 +212,8 @@ def find_wps(app_type: str = "writer"):
         RuntimeError: 无法创建 WPS COM 对象（WPS 未安装或版本不支持）
         ValueError: 不支持的应用类型
     """
-    progid = PROGID_MAP.get(app_type.lower())
-    if not progid:
+    key = (app_type or "").lower()
+    if key not in PROGID_MAP:
         raise ValueError(
             f"不支持的应用类型: {app_type}。有效值: {', '.join(sorted(set(PROGID_MAP.keys())))}"
         )
@@ -166,18 +221,46 @@ def find_wps(app_type: str = "writer"):
     try:
         import win32com.client
         import pythoncom
-        pythoncom.CoInitialize()
-        app = win32com.client.Dispatch(progid)
-        return app
     except ImportError:
-        raise RuntimeError(
-            "缺少 pywin32 库。请运行: pip install pywin32"
-        )
-    except Exception as e:
-        raise RuntimeError(
-            f"无法创建 {app_type} COM 对象 ({progid})。"
-            f"请确认 WPS Office 已正确安装。错误: {e}"
-        )
+        raise RuntimeError("缺少 pywin32 库。请运行: pip install pywin32")
+
+    pythoncom.CoInitialize()
+    canon = _canonical_type(app_type)
+    mode = OFFICE_BACKEND
+    candidates = []
+    if mode in ("wps", "auto"):
+        candidates.append(("wps", PROGID_MAP[key]))
+    if mode in ("ms", "office", "msoffice", "auto"):
+        candidates.append(("ms", MS_PROGID_MAP[key]))
+
+    errors = []
+    for backend, progid in candidates:
+        try:
+            if backend == "ms":
+                # DispatchEx 强制启动独立进程，避免附着到用户正在使用的 Office 窗口
+                app = win32com.client.DispatchEx(progid)
+                # 安全加固：编程打开文档时强制禁用宏（msoAutomationSecurityForceDisable=3），
+                # 防止文档里的 AutoOpen 等宏在自动化过程中被执行；关闭弹窗提示。
+                try:
+                    app.AutomationSecurity = 3
+                except Exception:
+                    pass
+                try:
+                    app.DisplayAlerts = False
+                except Exception:
+                    pass
+            else:
+                app = win32com.client.Dispatch(progid)
+            _ACTIVE_BACKEND[canon] = backend
+            return app
+        except Exception as e:
+            errors.append(f"{progid}: {e}")
+
+    raise RuntimeError(
+        f"无法创建 {app_type} COM 对象。已尝试: {'; '.join(errors)}。"
+        f"请确认 WPS Office 或 Microsoft Office 已正确安装"
+        f"（可用环境变量 CLI_ANYTHING_OFFICE=wps|ms|auto 指定后端）。"
+    )
 
 
 def get_version(app=None) -> str:
@@ -265,12 +348,27 @@ def save_as(doc, path: str, doc_type: str = "writer", format_name: str = None):
 
     formats = FORMAT_SAVEAS_MAP.get(doc_type, {})
     fmt_const = formats.get(format_name)
+    ms = is_ms_backend(doc_type)
+
     if fmt_const is None:
         # 格式不在映射表中，尝试直接保存
-        doc.SaveAs2(abs_path)
+        if ms and _canonical_type(doc_type) != "writer":
+            doc.SaveAs(abs_path)
+        else:
+            doc.SaveAs2(abs_path)
         return abs_path
 
-    doc.SaveAs2(abs_path, FileFormat=fmt_const)
+    if ms:
+        # MS Office: 只有 Word Document 有 SaveAs2；Excel / PowerPoint 用 SaveAs
+        if _canonical_type(doc_type) == "writer":
+            doc.SaveAs2(abs_path, FileFormat=fmt_const)
+        else:
+            if _canonical_type(doc_type) == "impress":
+                # MS PowerPoint 的格式常量与 WPS 不同（pptx=24, ppsx=28, ppt 97-2003=1）
+                fmt_const = {"pptx": 24, "ppsx": 28, "ppt": 1}.get(format_name, fmt_const)
+            doc.SaveAs(abs_path, FileFormat=fmt_const)
+    else:
+        doc.SaveAs2(abs_path, FileFormat=fmt_const)
     return abs_path
 
 
@@ -287,8 +385,17 @@ def export_pdf(doc, output_path: str, doc_type: str = "writer"):
     """
     abs_path = os.path.abspath(output_path)
     os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+    canon = _canonical_type(doc_type)
 
-    if doc_type == "impress":
+    if is_ms_backend(doc_type):
+        # MS Office 各应用的 PDF 导出签名不同
+        if canon == "writer":
+            doc.ExportAsFixedFormat(abs_path, 17)       # Word: (OutputFileName, ExportFormat=wdFormatPDF)
+        elif canon == "calc":
+            doc.ExportAsFixedFormat(0, abs_path)        # Excel: (Type=xlTypePDF, Filename)
+        else:
+            doc.SaveAs(abs_path, ppSaveAsPDF)           # PowerPoint: SaveAs(FileName, ppSaveAsPDF=32)
+    elif canon == "impress":
         doc.SaveAs(abs_path, ppSaveAsPDF)
     else:
         doc.ExportAsFixedFormat(abs_path, 17)  # 17 = wdFormatPDF
@@ -305,6 +412,20 @@ def close_document(doc, save: bool = False):
     try:
         if save:
             doc.Save()
+    except Exception:
+        pass
+    # 显式不保存，避免隐藏窗口弹出“是否保存”模态框导致进程挂起
+    try:
+        doc.Close(SaveChanges=False)
+        return
+    except Exception:
+        pass
+    try:
+        if not save:
+            doc.Saved = True
+    except Exception:
+        pass
+    try:
         doc.Close()
     except Exception:
         pass  # 忽略已关闭的文档错误
@@ -318,8 +439,10 @@ def quit_app(app, force: bool = False):
         force: 是否强制退出（不提示保存）
     """
     try:
-        if force:
+        try:
             app.DisplayAlerts = False
+        except Exception:
+            pass
         app.Quit()
     except Exception:
         pass  # 忽略已退出的错误
