@@ -53,13 +53,13 @@ xlWorkbookNormal = -4143          # .xls（97-2003）
 xlPDF = 0                         # PDF
 
 # PPT 格式常量
-ppSaveAsPresentation = 1          # .pptx
+ppSaveAsPresentation = 1          # .ppt
 ppSaveAsPowerPoint7 = 2           # .ppt（95）
 ppSaveAsPowerPoint4 = 3           # .ppt（4.0）
 ppSaveAsPowerPoint3 = 4           # .ppt（3.0）
 ppSaveAsPDF = 32                  # .pdf
 ppSaveAsHTML = 12                 # .html
-ppSaveAsOpenXMLPresentation = 1   # .pptx
+ppSaveAsOpenXMLPresentation = 24  # .pptx（WPS 12 实测：原值 1 会存出 0 页空包，MS 常量 24 才是正确的 pptx）
 ppSaveAsOpenXMLShow = 36          # .ppsx
 
 # WPS COM ProgID 映射
@@ -243,6 +243,15 @@ def open_document(app, path: str):
         raise ValueError(f"不支持的文件格式: {ext}")
 
 
+def _looks_like_ooxml(path: str) -> bool:
+    """判断文件是否为 OOXML(zip) 容器（保存后的格式校验用）。"""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) == b"PK\x03\x04"
+    except OSError:
+        return False
+
+
 def save_as(doc, path: str, doc_type: str = "writer", format_name: str = None):
     """另存为指定格式。
 
@@ -265,12 +274,29 @@ def save_as(doc, path: str, doc_type: str = "writer", format_name: str = None):
 
     formats = FORMAT_SAVEAS_MAP.get(doc_type, {})
     fmt_const = formats.get(format_name)
-    if fmt_const is None:
-        # 格式不在映射表中，尝试直接保存
-        doc.SaveAs2(abs_path)
-        return abs_path
 
-    doc.SaveAs2(abs_path, FileFormat=fmt_const)
+    # WPS 12 实测：KWPP Presentation / KET Workbook 都没有 SaveAs2 方法，
+    # 只支持 SaveAs(path, FileFormat)，因此统一做一次降级重试。
+    try:
+        if fmt_const is None:
+            doc.SaveAs2(abs_path)
+        else:
+            doc.SaveAs2(abs_path, FileFormat=fmt_const)
+    except AttributeError:
+        if fmt_const is None:
+            doc.SaveAs(abs_path)
+        else:
+            doc.SaveAs(abs_path, fmt_const)
+
+    # WPS 12 实测：WPS 无法写出真正的 .ppt(97-2003)，会把 OOXML 容器直接套上 .ppt 扩展名，
+    # 这种文件扩展名与实际格式不符，宁可报错也不要静默交付。
+    # 注意：假文件不能在这里删除——WPS 关闭文档/退出时可能把它重新写出来，
+    # 由 core.export 在 close + quit 之后统一清理。
+    if doc_type in ("impress", "wpp") and format_name == "ppt" and _looks_like_ooxml(abs_path):
+        raise RuntimeError(
+            f"WPS 无法生成真正的 .ppt（它写出的 {os.path.basename(abs_path)} 实际是 OOXML 容器）。"
+            "请改用 `-p pptx` 导出，或安装 Microsoft PowerPoint 生成 .ppt。"
+        )
     return abs_path
 
 
@@ -288,11 +314,31 @@ def export_pdf(doc, output_path: str, doc_type: str = "writer"):
     abs_path = os.path.abspath(output_path)
     os.makedirs(os.path.dirname(abs_path), exist_ok=True)
 
-    if doc_type == "impress":
+    # WPS 12.0 实测结论：
+    # - Impress：SaveAs(32) 正常产出 PDF，可用。
+    # - Writer：SaveAs(17) / ExportAsFixedFormat 都会在写完文件后把调用挂住不返回，
+    #   并使该 WPS 实例进入坏状态（后续 doc.Range() 报 Add.Range、doc.Close() 阻塞），
+    #   因此判定为不可用，直接报错。
+    # - Calc：SaveAs(17) 落盘的是 OLE 容器（前 8 字节 D0 CF 11 E0），根本不是 PDF；
+    #   ExportAsFixedFormat(0, path) 同样阻塞，判定为不可用，直接报错。
+    # 宁可报错，也不交付坏文件或把调用方吊死。
+    if doc_type in ("impress", "wpp"):
         doc.SaveAs(abs_path, ppSaveAsPDF)
-    else:
-        doc.ExportAsFixedFormat(abs_path, 17)  # 17 = wdFormatPDF
-    return abs_path
+        return abs_path
+
+    if doc_type in ("writer", "wps"):
+        raise RuntimeError(
+            "WPS 文字导出 PDF 会卡死并污染 COM 实例，已停用该路径。"
+            "请先导出 `-p docx`，再在 WPS/Word 里另存为 PDF，或用 Microsoft Word 导出。"
+        )
+
+    if doc_type in ("calc", "et"):
+        raise RuntimeError(
+            "WPS 表格导出 PDF 不可用（落盘文件不是 PDF）。"
+            "请改用 `-p xlsx`，或用 Microsoft Excel 导出 PDF。"
+        )
+
+    raise RuntimeError(f"不支持导出 PDF 的文档类型: {doc_type}")
 
 
 def close_document(doc, save: bool = False):
@@ -310,19 +356,34 @@ def close_document(doc, save: bool = False):
         pass  # 忽略已关闭的文档错误
 
 
-def quit_app(app, force: bool = False):
+def quit_app(app, force: bool = False, timeout: float = 8.0):
     """退出 WPS 应用程序。
+
+    WPS 12 实测：WPS 在 PDF 导出等场景下 Quit 可能长时间阻塞，
+    因此把 Quit 放到后台线程里并限时等待，超时后直接放弃，
+    避免把调用方吊死（最坏情况只留下一个残留 WPS 进程）。
 
     Args:
         app: WPS COM Application 对象
         force: 是否强制退出（不提示保存）
+        timeout: 最长等待秒数
     """
+    import threading
+
+    def _quit():
+        try:
+            if force:
+                app.DisplayAlerts = False
+            app.Quit()
+        except Exception:
+            pass
+
     try:
-        if force:
-            app.DisplayAlerts = False
-        app.Quit()
+        t = threading.Thread(target=_quit, daemon=True)
+        t.start()
+        t.join(timeout)
     except Exception:
-        pass  # 忽略已退出的错误
+        pass
 
 
 def kill_all_wps_processes():
