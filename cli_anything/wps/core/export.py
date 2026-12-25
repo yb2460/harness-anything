@@ -11,6 +11,7 @@ try:
     from cli_anything.wps.utils.wps_backend import (
         find_wps, create_document, save_as, export_pdf,
         close_document, quit_app, get_version,
+        _looks_like_ooxml,
         PROGID_MAP,
     )
     COM_AVAILABLE = True
@@ -154,6 +155,44 @@ def get_preset_info(name: str) -> Optional[Dict[str, Any]]:
     return dict(preset)
 
 
+def _doc_is_valid(doc, doc_type: str) -> bool:
+    """检测 COM 文档对象是否真的可用。
+
+    WPS 12 实测：被强行终止过的 WPS 实例在再次 Dispatch 后，
+    Documents.Add() 会返回方法包装对象而不是 Document（类型仍显示 CDispatch），
+    之后调用 Range / Close 会报 AttributeError 或长时间阻塞，足以把 CLI 挂死。
+    这里用一次廉价属性探测提前识别，避免在坏对象上继续操作。
+    """
+    probe = {"writer": "Range", "calc": "Worksheets", "impress": "Slides"}.get(doc_type)
+    if not probe:
+        return True
+    try:
+        getattr(doc, probe)
+        return True
+    except AttributeError:
+        return False
+    except Exception:
+        return True
+
+
+def _safe_version(app, timeout: float = 3.0) -> str:
+    """限时读取 WPS 版本号（WPS 12 实测：直接读 Version 可能长时间阻塞）。"""
+    import threading
+
+    box = {}
+
+    def _run():
+        try:
+            box["v"] = app.Version
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return box.get("v", "")
+
+
 def export(
     project: Dict[str, Any],
     output_path: str,
@@ -204,9 +243,29 @@ def export(
     doc = None
     try:
         app = find_wps(doc_type)
-        app.Visible = False  # 后台运行
+        # WPS 12 实测：导出前关掉告警弹窗，避免中途被对话框卡住。
+        try:
+            app.DisplayAlerts = False
+        except Exception:
+            pass
 
         doc = create_document(app, doc_type)
+
+        # WPS 12 实测：坏实例上拿到的不是真文档，继续操作会挂死，先识别并快速失败。
+        if not _doc_is_valid(doc, doc_type):
+            doc = None
+            raise RuntimeError(
+                "WPS 实例处于异常状态（新建文档返回的不是文档对象）。"
+                "请先从托盘彻底退出 WPS，或结束残留的 wps.exe / et.exe / wpp.exe 后重试。"
+            )
+
+        # WPS 12 实测：KWPP.Application 在还没有文档时设置 Visible 会抛
+        # com_error(0x80004005)，因此改为先建文档再尝试隐藏；隐藏失败不影响导出。
+        try:
+            app.Visible = False  # 后台运行
+        except Exception:
+            pass
+
         _fill_document(doc, project, doc_type)
 
         # 如果是 PDF，使用专用导出方法
@@ -224,15 +283,17 @@ def export(
             "preset": preset,
             "file_size": file_size,
             "method": "wps-com-automation",
-            "wps_version": get_version(app),
+            "wps_version": _safe_version(app),
         }
 
-        close_document(doc, save=False)
+        # WPS 12 实测：只在确认是健康文档对象时才 Close，避免坏对象上 Close 挂死。
+        if _doc_is_valid(doc, doc_type):
+            close_document(doc, save=False)
         quit_app(app)
         return result
 
     except Exception:
-        if doc:
+        if doc and _doc_is_valid(doc, doc_type):
             try:
                 close_document(doc, save=False)
             except Exception:
@@ -240,6 +301,13 @@ def export(
         if app:
             try:
                 quit_app(app)
+            except Exception:
+                pass
+        # WPS 12 实测：.ppt 假格式必须等 close + quit 之后再删，否则 WPS 会把文件重新写出来。
+        if doc_type in ("impress", "wpp") and fmt == "ppt":
+            try:
+                if os.path.exists(output_path) and _looks_like_ooxml(output_path):
+                    os.remove(output_path)
             except Exception:
                 pass
         raise
@@ -465,31 +533,36 @@ def _fill_impress(doc, project: Dict[str, Any]) -> None:
     """将内容填充到 WPS Impress 演示文稿。"""
     slides = project.get("slides", [])
 
-    # 如果内容为空，至少保留一张幻灯片
     if not slides:
         return
 
     for si, slide_data in enumerate(slides):
-        if si == 0:
+        # WPS 12 实测：KWPP 的 Presentations.Add() 新建演示是 0 张幻灯片，
+        # 原实现直接取 doc.Slides(1) 会抛 com_error；无幻灯片时先建一张。
+        if si == 0 and doc.Slides.Count > 0:
             slide = doc.Slides(1)
         else:
-            slide = doc.Slides.Add(si + 1, 2)  # ppLayoutText = 2
+            slide = doc.Slides.Add(doc.Slides.Count + 1, 2)  # ppLayoutText = 2
 
         # 设置标题和内容（通过占位符）
         title = slide_data.get("title", "")
         content = slide_data.get("content", "")
 
+        # WPS 12 实测：占位符用 PlaceholderFormat.Type 判定（1=标题，2=正文）。
+        # 原实现用 `"Title" in str(PlaceholderFormat.Type)`，但 Type 是整数，永远匹配不到，
+        # 且随后会把正文写入所有带文本框的形状，导致标题被正文覆盖。
         for shape in slide.Shapes:
             try:
-                if shape.Type == 14 and title:  # msoPlaceholder = 14
-                    if "Title" in str(shape.PlaceholderFormat.Type):
-                        shape.TextFrame.TextRange.Text = title
-            except Exception:
-                pass
-            try:
-                if shape.HasTextFrame and content:
+                if not shape.HasTextFrame:
+                    continue
+                try:
+                    ptype = shape.PlaceholderFormat.Type
+                except Exception:
+                    ptype = None
+                if ptype == 1 and title:
+                    shape.TextFrame.TextRange.Text = title
+                elif ptype == 2 and content:
                     shape.TextFrame.TextRange.Text = content
             except Exception:
                 pass
-
 
