@@ -53,7 +53,7 @@ xlWorkbookNormal = -4143          # .xls（97-2003）
 xlPDF = 0                         # PDF
 
 # PPT 格式常量
-ppSaveAsPresentation = 1          # .ppt
+ppSaveAsPresentation = 1          # .pptx
 ppSaveAsPowerPoint7 = 2           # .ppt（95）
 ppSaveAsPowerPoint4 = 3           # .ppt（4.0）
 ppSaveAsPowerPoint3 = 4           # .ppt（3.0）
