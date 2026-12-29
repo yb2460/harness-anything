@@ -56,3 +56,10 @@ def test_unique_tabs():
     with pytest.raises(ValueError):
         calc.rename_sheet(p, 1, "sheet1")
     assert calc.rename_sheet(p, 0, "sheet1")["name"] == "sheet1"
+
+
+def test_last_sheet():
+    p = document.create_document("calc")
+    with pytest.raises(ValueError):
+        calc.remove_sheet(p, 0)
+    calc.set_cell(p, "A1", "still usable")

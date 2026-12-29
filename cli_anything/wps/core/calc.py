@@ -71,6 +71,8 @@ def remove_sheet(project: Dict[str, Any], sheet: int) -> Dict[str, Any]:
     sheets = project.get("sheets", [])
     if sheet < 0 or sheet >= len(sheets):
         raise IndexError(f"工作表索引超出范围: {sheet}（共 {len(sheets)} 个）")
+    if len(sheets) == 1:
+        raise ValueError("至少需要保留一个工作表")
     removed = sheets.pop(sheet)
     return removed
 
