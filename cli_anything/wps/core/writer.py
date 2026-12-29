@@ -283,6 +283,8 @@ def find_replace(
         包含替换计数和替换详情的结果字典
     """
     content = _get_content_list(project)
+    if not find_text:
+        raise ValueError("查找文本不能为空")
     replaced = 0
     details = []
 
@@ -304,8 +306,8 @@ def find_replace(
         elif item.get("type") == "table":
             for ri, row in enumerate(item.get("data", [])):
                 for ci, cell in enumerate(row):
-                    if find_text in str(cell):
-                        item["data"][ri][ci] = str(cell).replace(find_text, replace_text)
+                    if isinstance(cell, str) and find_text in cell:
+                        item["data"][ri][ci] = cell.replace(find_text, replace_text)
                         replaced += 1
                         details.append({"index": i, "type": "table", "row": ri, "col": ci})
 
