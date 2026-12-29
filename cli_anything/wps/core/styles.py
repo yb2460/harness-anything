@@ -30,7 +30,9 @@ def create_style(
     if family not in ("paragraph", "text"):
         raise ValueError(f"样式系列需为 paragraph 或 text。当前值: {family}")
 
-    props = properties or {}
+    if not name.strip() or name in project.get("styles", {}):
+        raise ValueError(f"样式名为空或已存在: {name}")
+    props = dict(properties or {})
     for k in props:
         if k not in VALID_PROPERTIES:
             raise ValueError(f"不支持的样式属性: {k}。有效属性: {sorted(VALID_PROPERTIES)}")

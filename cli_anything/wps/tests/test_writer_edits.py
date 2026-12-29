@@ -32,3 +32,13 @@ def test_count_matches_per_location():
     result = writer.find_replace(p, "x", "y")
     assert result["replaced"] == 7
     assert len(result["details"]) == 3
+
+
+def test_create_preserves_original():
+    p = document.create_document()
+    props = {"bold": True}
+    styles.create_style(p, "Body", properties=props)
+    props.clear()
+    with pytest.raises(ValueError):
+        styles.create_style(p, "Body")
+    assert styles.get_style(p, "Body")["properties"]["bold"]
