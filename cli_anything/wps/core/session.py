@@ -87,13 +87,9 @@ class Session:
         if self.project is None:
             raise RuntimeError("没有加载任何文档。")
 
-        self._redo_stack.append({
-            "project": copy.deepcopy(self.project),
-            "description": "redo point",
-            "timestamp": datetime.now().isoformat(),
-        })
-
-        state = self._undo_stack.pop()
+        state = self._undo_stack[-1]
+        self._redo_stack.append({**state, "project": copy.deepcopy(self.project)})
+        self._undo_stack.pop()
         self.project = state["project"]
         self._modified = True
         return state.get("description", "")
@@ -105,13 +101,9 @@ class Session:
         if self.project is None:
             raise RuntimeError("没有加载任何文档。")
 
-        self._undo_stack.append({
-            "project": copy.deepcopy(self.project),
-            "description": "undo point",
-            "timestamp": datetime.now().isoformat(),
-        })
-
-        state = self._redo_stack.pop()
+        state = self._redo_stack[-1]
+        self._undo_stack.append({**state, "project": copy.deepcopy(self.project)})
+        self._redo_stack.pop()
         self.project = state["project"]
         self._modified = True
         return state.get("description", "")

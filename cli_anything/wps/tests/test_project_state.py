@@ -30,3 +30,14 @@ def test_save_failure_keeps_state(tmp_path):
         s.save_session(str(tmp_path))
     assert p["metadata"]["modified"] == before
     assert s.is_modified() and s.project_path == "original.json"
+
+
+def test_history_round_trip():
+    s = session.Session()
+    s.set_project(document.create_document())
+    s.snapshot("rename")
+    s.project["name"] = "v2"
+    history = s.list_history()
+    assert s.undo() == s.redo() == "rename"
+    assert s.list_history() == history
+    assert s.undo() == "rename"
