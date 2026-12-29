@@ -68,12 +68,12 @@ def modify_style(
     if name not in styles:
         raise ValueError(f"样式不存在: {name}")
 
-    style = styles[name]
+    style = dict(styles[name])
     if properties:
         for k in properties:
             if k not in VALID_PROPERTIES:
                 raise ValueError(f"不支持的样式属性: {k}")
-        style["properties"].update(properties)
+        style["properties"] = {**style["properties"], **properties}
     if family is not None:
         if family not in ("paragraph", "text"):
             raise ValueError(f"样式系列需为 paragraph 或 text。当前值: {family}")
@@ -81,6 +81,7 @@ def modify_style(
     if parent is not None:
         style["parent"] = parent
 
+    styles[name] = style
     return {"name": name, **style}
 
 

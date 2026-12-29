@@ -42,3 +42,11 @@ def test_create_preserves_original():
     with pytest.raises(ValueError):
         styles.create_style(p, "Body")
     assert styles.get_style(p, "Body")["properties"]["bold"]
+
+
+def test_failed_modify_preserves_properties():
+    p = document.create_document()
+    styles.create_style(p, "Body")
+    with pytest.raises(ValueError):
+        styles.modify_style(p, "Body", {"bold": True}, family="invalid")
+    assert not styles.get_style(p, "Body")["properties"]
