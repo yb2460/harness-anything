@@ -108,13 +108,14 @@ def open_document(path: str) -> Dict[str, Any]:
     Returns:
         项目字典
     """
-    if not path.endswith(".json"):
+    path = os.fspath(path)
+    if not path.lower().endswith(".json"):
         raise ValueError(f"仅支持 .json 文件。对于 Office 文件，请导入后打开。")
 
     if not os.path.exists(path):
         raise FileNotFoundError(f"文件不存在: {path}")
 
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8-sig") as f:
         data = json.load(f)
 
     if "version" not in data or "type" not in data:
