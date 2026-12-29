@@ -63,3 +63,17 @@ def test_style_cascade():
     p["styles"]["A"]["parent"] = "C"
     with pytest.raises(ValueError):
         styles.apply_style(p, "C", 0)
+
+
+def test_parent_integrity():
+    p = document.create_document()
+    with pytest.raises(ValueError):
+        styles.create_style(p, "B", parent="A")
+    styles.create_style(p, "A")
+    styles.create_style(p, "B", parent="A")
+    with pytest.raises(ValueError):
+        styles.modify_style(p, "A", parent="B")
+    with pytest.raises(ValueError):
+        styles.remove_style(p, "A")
+    styles.modify_style(p, "B", parent="")
+    assert styles.remove_style(p, "A")["removed"]

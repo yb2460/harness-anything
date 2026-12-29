@@ -40,6 +40,7 @@ def create_style(
     style = {"family": family, "properties": props}
     if parent:
         style["parent"] = parent
+        _resolve_properties({**project.get("styles", {}), name: style}, name)
 
     project.setdefault("styles", {})[name] = style
     return {"name": name, **style}
@@ -79,7 +80,11 @@ def modify_style(
             raise ValueError(f"样式系列需为 paragraph 或 text。当前值: {family}")
         style["family"] = family
     if parent is not None:
-        style["parent"] = parent
+        if parent:
+            style["parent"] = parent
+            _resolve_properties({**styles, name: style}, name)
+        else:
+            style.pop("parent", None)
 
     styles[name] = style
     return {"name": name, **style}
@@ -90,6 +95,8 @@ def remove_style(project: Dict[str, Any], name: str) -> Dict[str, Any]:
     styles = project.get("styles", {})
     if name not in styles:
         raise ValueError(f"样式不存在: {name}")
+    if any(s.get("parent") == name for s in styles.values()):
+        raise ValueError(f"仍有样式继承自: {name}")
     removed = styles.pop(name)
     return {"name": name, "removed": True, "was": removed}
 
