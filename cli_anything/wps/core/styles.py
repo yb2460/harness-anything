@@ -116,6 +116,23 @@ def get_style(project: Dict[str, Any], name: str) -> Dict[str, Any]:
     return {"name": name, **styles[name]}
 
 
+def _resolve_properties(styles, name):
+    """子样式优先。对旧项目中的循环引用和缺失父样式给出明确错误。"""
+    result = {}
+    seen = set()
+    while name:
+        if name in seen:
+            raise ValueError(f"样式循环引用: {name}")
+        if name not in styles:
+            raise ValueError(f"父样式不存在: {name}")
+        seen.add(name)
+        style = styles[name]
+        for key, value in style.get("properties", {}).items():
+            result.setdefault(key, value)
+        name = style.get("parent")
+    return result
+
+
 def apply_style(
     project: Dict[str, Any],
     style_name: str,
@@ -133,6 +150,5 @@ def apply_style(
     if content_index < 0 or content_index >= len(content):
         raise IndexError(f"内容索引超出范围: {content_index}（共 {len(content)} 项）")
 
-    style = styles[style_name]
-    content[content_index]["style"] = dict(style.get("properties", {}))
+    content[content_index]["style"] = _resolve_properties(styles, style_name)
     return {"applied": style_name, "to_index": content_index}

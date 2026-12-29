@@ -50,3 +50,16 @@ def test_failed_modify_preserves_properties():
     with pytest.raises(ValueError):
         styles.modify_style(p, "Body", {"bold": True}, family="invalid")
     assert not styles.get_style(p, "Body")["properties"]
+
+
+def test_style_cascade():
+    p = document.create_document()
+    writer.add_paragraph(p, "body")
+    styles.create_style(p, "A", properties={"bold": True, "italic": True})
+    styles.create_style(p, "B", parent="A")
+    styles.create_style(p, "C", parent="B", properties={"bold": False})
+    styles.apply_style(p, "C", 0)
+    assert p["content"][0]["style"] == {"italic": True, "bold": False}
+    p["styles"]["A"]["parent"] = "C"
+    with pytest.raises(ValueError):
+        styles.apply_style(p, "C", 0)
