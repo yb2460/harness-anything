@@ -31,6 +31,12 @@ def _validate_cell_ref(ref: str) -> str:
     return f"{col}{row}"
 
 
+def _check_name(name: str) -> None:
+    if (not name.strip() or len(name) > 31 or name.startswith("'")
+            or name.endswith("'") or re.search(r"[\\/:?*\[\]\x00-\x1f]", name)):
+        raise ValueError(f"无效的工作表名称: {name!r}")
+
+
 def add_sheet(
     project: Dict[str, Any],
     name: str = "Sheet",
@@ -38,6 +44,7 @@ def add_sheet(
 ) -> Dict[str, Any]:
     """添加新工作表。"""
     _ensure_calc(project)
+    _check_name(name)
     if "sheets" not in project:
         project["sheets"] = []
 
@@ -63,6 +70,7 @@ def remove_sheet(project: Dict[str, Any], sheet: int) -> Dict[str, Any]:
 def rename_sheet(project: Dict[str, Any], sheet: int, name: str) -> Dict[str, Any]:
     """重命名工作表。"""
     s = _get_sheet(project, sheet)
+    _check_name(name)
     s["name"] = name
     return s
 

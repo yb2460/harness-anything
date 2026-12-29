@@ -35,3 +35,13 @@ def test_bool_is_not_a_number():
     calc.set_range(p, "B1", [[True, 0]])
     assert calc.get_cell(p, "B1")["type"] == "boolean"
     assert calc.get_cell(p, "C1")["type"] == "float"
+
+
+def test_invalid_sheet_names():
+    p = document.create_document("calc")
+    for bad in (" ", "x" * 32, "a/b", "a\\b", "'x", "x]"):
+        with pytest.raises(ValueError):
+            calc.add_sheet(p, bad)
+        with pytest.raises(ValueError):
+            calc.rename_sheet(p, 0, bad)
+    assert p["sheets"] == [{"name": "Sheet1", "cells": {}}]
