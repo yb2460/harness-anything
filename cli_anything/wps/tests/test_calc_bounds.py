@@ -27,3 +27,11 @@ def test_batch_edges():
     assert not p["sheets"][0]["cells"]
     calc.set_range(p, "Z1", [[1, 2], [3]])
     assert calc.get_cell(p, "AA1")["value"] == 2
+
+
+def test_bool_is_not_a_number():
+    p = document.create_document("calc")
+    assert calc.set_cell(p, "A1", False)["type"] == "boolean"
+    calc.set_range(p, "B1", [[True, 0]])
+    assert calc.get_cell(p, "B1")["type"] == "boolean"
+    assert calc.get_cell(p, "C1")["type"] == "float"

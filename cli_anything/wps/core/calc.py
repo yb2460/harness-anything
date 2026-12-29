@@ -67,6 +67,16 @@ def rename_sheet(project: Dict[str, Any], sheet: int, name: str) -> Dict[str, An
     return s
 
 
+def _infer_type(value: Any) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    try:
+        float(value)
+    except (ValueError, TypeError, OverflowError):
+        return "string"
+    return "float"
+
+
 def set_cell(
     project: Dict[str, Any],
     ref: str,
@@ -93,11 +103,7 @@ def set_cell(
 
     # 自动推断数据类型
     if cell_type == "string":
-        try:
-            float(value)
-            cell_type = "float"
-        except (ValueError, TypeError):
-            pass
+        cell_type = _infer_type(value)
 
     cell = {"value": value, "type": cell_type}
     if formula:
@@ -171,12 +177,7 @@ def set_range(
         for ci, value in enumerate(row):
             col = columns[ci]
             ref = f"{col}{start_row + ri}"
-            cell_type = "string"
-            try:
-                float(value)
-                cell_type = "float"
-            except (ValueError, TypeError):
-                pass
+            cell_type = _infer_type(value)
             s["cells"][ref] = {"value": value, "type": cell_type}
             count += 1
 
