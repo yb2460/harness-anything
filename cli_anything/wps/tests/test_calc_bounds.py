@@ -63,3 +63,14 @@ def test_last_sheet():
     with pytest.raises(ValueError):
         calc.remove_sheet(p, 0)
     calc.set_cell(p, "A1", "still usable")
+
+
+def test_merge_intersections():
+    p = document.create_document("calc")
+    calc.merge_cells(p, "Z1", "AA3")
+    calc.merge_cells(p, "z1", "aa3")
+    for start, end in (("Y2", "AB2"), ("AA3", "AB5"), ("C2", "A3"), ("A1", "A1")):
+        with pytest.raises(ValueError):
+            calc.merge_cells(p, start, end)
+    calc.merge_cells(p, "AB1", "AB3")
+    assert len(p["sheets"][0]["merged_cells"]) == 2

@@ -205,6 +205,11 @@ def set_range(
     return {"cells_set": count, "start": start_ref, "rows": len(data), "cols": width}
 
 
+def _coordinates(ref: str):
+    match = re.fullmatch(r"([A-Z]+)([0-9]+)", _validate_cell_ref(ref))
+    return _col_to_num(match[1]), int(match[2])
+
+
 def merge_cells(
     project: Dict[str, Any],
     start_ref: str,
@@ -216,11 +221,19 @@ def merge_cells(
     end_ref = _validate_cell_ref(end_ref)
     s = _get_sheet(project, sheet)
 
-    if "merged_cells" not in s:
-        s["merged_cells"] = []
-
+    left, top = _coordinates(start_ref)
+    right, bottom = _coordinates(end_ref)
+    if left > right or top > bottom or start_ref == end_ref:
+        raise ValueError("请从左上至右下选择至少两个单元格")
     merge_entry = {"start": start_ref, "end": end_ref}
-    s["merged_cells"].append(merge_entry)
+    for existing in s.get("merged_cells", []):
+        if existing == merge_entry:
+            return existing
+        x1, y1 = _coordinates(existing["start"])
+        x2, y2 = _coordinates(existing["end"])
+        if left <= x2 and right >= x1 and top <= y2 and bottom >= y1:
+            raise ValueError("合并区域与现有区域重叠")
+    s.setdefault("merged_cells", []).append(merge_entry)
     return merge_entry
 
 
