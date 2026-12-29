@@ -43,13 +43,13 @@ class Session:
         self.project_path: Optional[str] = None
         self._undo_stack: List[Dict[str, Any]] = []
         self._redo_stack: List[Dict[str, Any]] = []
-        self._modified: bool = False
+        self._revision = self._saved_revision = object()
 
     def has_project(self) -> bool:
         return self.project is not None
 
     def is_modified(self) -> bool:
-        return self._modified
+        return self._revision is not self._saved_revision
 
     def get_project(self) -> Dict[str, Any]:
         if self.project is None:
@@ -63,7 +63,7 @@ class Session:
         self.project_path = path
         self._undo_stack.clear()
         self._redo_stack.clear()
-        self._modified = False
+        self._revision = self._saved_revision = object()
 
     def snapshot(self, description: str = "") -> None:
         """在执行变更前保存当前状态到撤销栈。"""
@@ -71,6 +71,7 @@ class Session:
             return
         state = {
             "project": copy.deepcopy(self.project),
+            "revision": self._revision,
             "description": description,
             "timestamp": datetime.now().isoformat(),
         }
@@ -78,7 +79,7 @@ class Session:
         if len(self._undo_stack) > self.MAX_UNDO:
             self._undo_stack.pop(0)
         self._redo_stack.clear()
-        self._modified = True
+        self._revision = object()
 
     def undo(self) -> Optional[str]:
         """撤销上一步操作。"""
@@ -88,10 +89,12 @@ class Session:
             raise RuntimeError("没有加载任何文档。")
 
         state = self._undo_stack[-1]
-        self._redo_stack.append({**state, "project": copy.deepcopy(self.project)})
+        self._redo_stack.append({
+            **state, "project": copy.deepcopy(self.project), "revision": self._revision,
+        })
         self._undo_stack.pop()
         self.project = state["project"]
-        self._modified = True
+        self._revision = state["revision"]
         return state.get("description", "")
 
     def redo(self) -> Optional[str]:
@@ -102,10 +105,12 @@ class Session:
             raise RuntimeError("没有加载任何文档。")
 
         state = self._redo_stack[-1]
-        self._undo_stack.append({**state, "project": copy.deepcopy(self.project)})
+        self._undo_stack.append({
+            **state, "project": copy.deepcopy(self.project), "revision": self._revision,
+        })
         self._redo_stack.pop()
         self.project = state["project"]
-        self._modified = True
+        self._revision = state["revision"]
         return state.get("description", "")
 
     def status(self) -> Dict[str, Any]:
@@ -113,7 +118,7 @@ class Session:
         return {
             "has_project": self.project is not None,
             "project_path": self.project_path,
-            "modified": self._modified,
+            "modified": self.is_modified(),
             "undo_count": len(self._undo_stack),
             "redo_count": len(self._redo_stack),
             "document_name": (
@@ -140,7 +145,7 @@ class Session:
         self.project.setdefault("metadata", {})["modified"] = modified
 
         self.project_path = save_path
-        self._modified = False
+        self._saved_revision = self._revision
         return save_path
 
     def list_history(self) -> List[Dict[str, str]]:

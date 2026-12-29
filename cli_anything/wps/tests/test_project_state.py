@@ -41,3 +41,22 @@ def test_history_round_trip():
     assert s.undo() == s.redo() == "rename"
     assert s.list_history() == history
     assert s.undo() == "rename"
+
+
+def test_saved_revision(tmp_path):
+    s = session.Session()
+    s.set_project(document.create_document())
+    s.snapshot("first")
+    s.project["name"] = "v2"
+    s.undo()
+    assert not s.is_modified()
+    s.redo()
+    s.save_session(str(tmp_path / "p.json"))
+    s.undo()
+    assert s.status()["modified"]
+    s.redo()
+    assert not s.is_modified()
+    s.undo()
+    s.snapshot("different")
+    s.project["name"] = "v3"
+    assert s.is_modified() and not s.status()["redo_count"]
