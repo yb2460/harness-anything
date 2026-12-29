@@ -18,3 +18,15 @@ def test_malformed_project(tmp_path):
         path.write_text(raw, encoding="utf-8")
         with pytest.raises(ValueError):
             document.open_document(path)
+
+
+def test_save_failure_keeps_state(tmp_path):
+    s = session.Session()
+    p = document.create_document()
+    s.set_project(p, "original.json")
+    s.snapshot("edit")
+    before = p["metadata"]["modified"]
+    with pytest.raises(OSError):
+        s.save_session(str(tmp_path))
+    assert p["metadata"]["modified"] == before
+    assert s.is_modified() and s.project_path == "original.json"

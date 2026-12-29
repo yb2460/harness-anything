@@ -141,8 +141,11 @@ class Session:
         if not save_path:
             raise ValueError("未指定保存路径。")
 
-        self.project["metadata"]["modified"] = datetime.now().isoformat()
-        _locked_save_json(save_path, self.project, indent=2, sort_keys=True, default=str)
+        modified = datetime.now().isoformat()
+        metadata = {**self.project.get("metadata", {}), "modified": modified}
+        pending = {**self.project, "metadata": metadata}
+        _locked_save_json(save_path, pending, indent=2, sort_keys=True, default=str)
+        self.project.setdefault("metadata", {})["modified"] = modified
 
         self.project_path = save_path
         self._modified = False
