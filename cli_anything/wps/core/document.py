@@ -118,11 +118,21 @@ def open_document(path: str) -> Dict[str, Any]:
     with open(path, "r", encoding="utf-8-sig") as f:
         data = json.load(f)
 
-    if "version" not in data or "type" not in data:
+    if not isinstance(data, dict) or "version" not in data or "type" not in data:
         raise ValueError(f"不是有效的 WPS CLI 项目文件: {path}")
 
     if data.get("type") not in VALID_DOC_TYPES:
         raise ValueError(f"未知的文档类型: {data.get('type')}")
+
+    section = {"writer": "content", "calc": "sheets", "impress": "slides"}[data["type"]]
+    entries = data.get(section)
+    if not isinstance(entries, list) or any(not isinstance(v, dict) for v in entries):
+        raise ValueError(f"无效的项目字段: {section}")
+    if section == "sheets" and any(not isinstance(s.get("cells"), dict) for s in entries):
+        raise ValueError("工作表缺少有效的 cells 字典")
+    for key in ("metadata", "settings", "styles"):
+        if not isinstance(data.setdefault(key, {}), dict):
+            raise ValueError(f"无效的项目字段: {key}")
 
     return data
 
