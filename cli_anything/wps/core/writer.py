@@ -141,6 +141,11 @@ def add_table(
     content = _get_content_list(project)
     if data is None:
         data = [[""] * cols for _ in range(rows)]
+    elif (not isinstance(data, list) or len(data) != rows
+          or any(not isinstance(row, list) or len(row) != cols for row in data)):
+        raise ValueError("表格数据与指定行列数不匹配")
+    else:
+        data = [row.copy() for row in data]
 
     item = {
         "type": "table",
