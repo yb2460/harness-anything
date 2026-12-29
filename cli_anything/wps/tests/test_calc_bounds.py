@@ -9,3 +9,11 @@ def test_grid_edges():
     for bad in ("A0", "XFE1", "B1048577", "A1\n"):
         with pytest.raises(ValueError):
             calc.set_cell(p, bad, 1)
+
+
+def test_invalid_batch_is_atomic():
+    p = document.create_document("calc")
+    for data in ([[1], "ab"], [[1], [None, {}]], {"x": 1}):
+        with pytest.raises(ValueError):
+            calc.set_range(p, "A1", data)
+        assert not p["sheets"][0]["cells"]

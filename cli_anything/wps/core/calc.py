@@ -153,6 +153,11 @@ def set_range(
     start_ref = _validate_cell_ref(start_ref)
     s = _get_sheet(project, sheet)
 
+    if not isinstance(data, list) or any(not isinstance(row, list) for row in data):
+        raise ValueError("区域数据必须是二维数组")
+    if any(isinstance(v, (list, dict)) for row in data for v in row):
+        raise ValueError("单元格不能包含数组或对象")
+
     start_col = re.match(r"^([A-Za-z]+)", start_ref).group(1).upper()
     start_row = int(re.match(r"^[A-Za-z]+(\d+)$", start_ref).group(1))
 
