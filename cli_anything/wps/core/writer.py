@@ -141,6 +141,11 @@ def add_table(
     content = _get_content_list(project)
     if data is None:
         data = [[""] * cols for _ in range(rows)]
+    elif (not isinstance(data, list) or len(data) != rows
+          or any(not isinstance(row, list) or len(row) != cols for row in data)):
+        raise ValueError("表格数据与指定行列数不匹配")
+    else:
+        data = [row.copy() for row in data]
 
     item = {
         "type": "table",
@@ -278,6 +283,10 @@ def find_replace(
         包含替换计数和替换详情的结果字典
     """
     content = _get_content_list(project)
+    if not find_text:
+        raise ValueError("查找文本不能为空")
+    if find_text == replace_text:
+        return {"replaced": 0, "details": []}
     replaced = 0
     details = []
 
@@ -286,22 +295,22 @@ def find_replace(
             old = item.get("text", "")
             if find_text in old:
                 item["text"] = old.replace(find_text, replace_text)
-                replaced += 1
+                replaced += old.count(find_text)
                 details.append({"index": i, "type": item["type"], "before": old[:80]})
 
         elif item.get("type") == "list":
             for j, li in enumerate(item.get("items", [])):
                 if find_text in li:
                     item["items"][j] = li.replace(find_text, replace_text)
-                    replaced += 1
+                    replaced += li.count(find_text)
                     details.append({"index": i, "type": "list", "item_index": j})
 
         elif item.get("type") == "table":
             for ri, row in enumerate(item.get("data", [])):
                 for ci, cell in enumerate(row):
-                    if find_text in str(cell):
-                        item["data"][ri][ci] = str(cell).replace(find_text, replace_text)
-                        replaced += 1
+                    if isinstance(cell, str) and find_text in cell:
+                        item["data"][ri][ci] = cell.replace(find_text, replace_text)
+                        replaced += cell.count(find_text)
                         details.append({"index": i, "type": "table", "row": ri, "col": ci})
 
     return {"replaced": replaced, "details": details}
