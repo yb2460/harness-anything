@@ -17,3 +17,13 @@ def test_invalid_batch_is_atomic():
         with pytest.raises(ValueError):
             calc.set_range(p, "A1", data)
         assert not p["sheets"][0]["cells"]
+
+
+def test_batch_edges():
+    p = document.create_document("calc")
+    for start in ("XFD1", "A1048576"):
+        with pytest.raises(ValueError):
+            calc.set_range(p, start, [[1, 2], [3]])
+    assert not p["sheets"][0]["cells"]
+    calc.set_range(p, "Z1", [[1, 2], [3]])
+    assert calc.get_cell(p, "AA1")["value"] == 2

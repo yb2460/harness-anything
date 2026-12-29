@@ -161,10 +161,15 @@ def set_range(
     start_col = re.match(r"^([A-Za-z]+)", start_ref).group(1).upper()
     start_row = int(re.match(r"^[A-Za-z]+(\d+)$", start_ref).group(1))
 
+    width = max(map(len, data), default=0)
+    first = _col_to_num(start_col)
+    if start_row + len(data) - 1 > 1048576 or first + width - 1 > 16384:
+        raise ValueError("写入区域超出工作表范围")
+    columns = [_num_to_col(first + i) for i in range(width)]
     count = 0
     for ri, row in enumerate(data):
         for ci, value in enumerate(row):
-            col = _num_to_col(_col_to_num(start_col) + ci)
+            col = columns[ci]
             ref = f"{col}{start_row + ri}"
             cell_type = "string"
             try:
@@ -175,7 +180,7 @@ def set_range(
             s["cells"][ref] = {"value": value, "type": cell_type}
             count += 1
 
-    return {"cells_set": count, "start": start_ref, "rows": len(data), "cols": max(len(r) for r in data) if data else 0}
+    return {"cells_set": count, "start": start_ref, "rows": len(data), "cols": width}
 
 
 def merge_cells(
