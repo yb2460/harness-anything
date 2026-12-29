@@ -48,8 +48,16 @@ def add_sheet(
     if "sheets" not in project:
         project["sheets"] = []
 
-    sheet = {"name": name, "cells": {}}
     sheets = project["sheets"]
+    names = {s["name"].casefold() for s in sheets}
+    if name == "Sheet" and "sheet" in names:
+        index = 1
+        while f"sheet{index}" in names:
+            index += 1
+        name = f"Sheet{index}"
+    elif name.casefold() in names:
+        raise ValueError(f"工作表已存在: {name}")
+    sheet = {"name": name, "cells": {}}
     if position is not None and 0 <= position < len(sheets):
         sheets.insert(position, sheet)
     else:
@@ -71,6 +79,9 @@ def rename_sheet(project: Dict[str, Any], sheet: int, name: str) -> Dict[str, An
     """重命名工作表。"""
     s = _get_sheet(project, sheet)
     _check_name(name)
+    if any(other is not s and other["name"].casefold() == name.casefold()
+           for other in project["sheets"]):
+        raise ValueError(f"工作表已存在: {name}")
     s["name"] = name
     return s
 

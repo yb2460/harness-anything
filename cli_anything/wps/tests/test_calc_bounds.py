@@ -45,3 +45,14 @@ def test_invalid_sheet_names():
         with pytest.raises(ValueError):
             calc.rename_sheet(p, 0, bad)
     assert p["sheets"] == [{"name": "Sheet1", "cells": {}}]
+
+
+def test_unique_tabs():
+    p = document.create_document("calc")
+    calc.add_sheet(p)
+    assert calc.add_sheet(p)["name"] == "Sheet2"
+    with pytest.raises(ValueError):
+        calc.add_sheet(p, "SHEET1")
+    with pytest.raises(ValueError):
+        calc.rename_sheet(p, 1, "sheet1")
+    assert calc.rename_sheet(p, 0, "sheet1")["name"] == "sheet1"
