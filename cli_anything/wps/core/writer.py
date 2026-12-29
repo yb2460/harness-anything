@@ -285,6 +285,8 @@ def find_replace(
     content = _get_content_list(project)
     if not find_text:
         raise ValueError("查找文本不能为空")
+    if find_text == replace_text:
+        return {"replaced": 0, "details": []}
     replaced = 0
     details = []
 
@@ -293,14 +295,14 @@ def find_replace(
             old = item.get("text", "")
             if find_text in old:
                 item["text"] = old.replace(find_text, replace_text)
-                replaced += 1
+                replaced += old.count(find_text)
                 details.append({"index": i, "type": item["type"], "before": old[:80]})
 
         elif item.get("type") == "list":
             for j, li in enumerate(item.get("items", [])):
                 if find_text in li:
                     item["items"][j] = li.replace(find_text, replace_text)
-                    replaced += 1
+                    replaced += li.count(find_text)
                     details.append({"index": i, "type": "list", "item_index": j})
 
         elif item.get("type") == "table":
@@ -308,7 +310,7 @@ def find_replace(
                 for ci, cell in enumerate(row):
                     if isinstance(cell, str) and find_text in cell:
                         item["data"][ri][ci] = cell.replace(find_text, replace_text)
-                        replaced += 1
+                        replaced += cell.count(find_text)
                         details.append({"index": i, "type": "table", "row": ri, "col": ci})
 
     return {"replaced": replaced, "details": details}

@@ -21,3 +21,14 @@ def test_replace_only_text():
         writer.find_replace(p, "", "x")
     writer.find_replace(p, "1", "a")
     assert table["data"] == [[12, "a2"]]
+
+
+def test_count_matches_per_location():
+    p = document.create_document()
+    writer.add_paragraph(p, "xx")
+    writer.add_list(p, ["xxx"])
+    writer.add_table(p, 1, 1, [["xx"]])
+    assert writer.find_replace(p, "x", "x")["replaced"] == 0
+    result = writer.find_replace(p, "x", "y")
+    assert result["replaced"] == 7
+    assert len(result["details"]) == 3
