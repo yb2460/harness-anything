@@ -21,11 +21,13 @@ def _get_sheet(project: Dict[str, Any], sheet: int = 0) -> Dict[str, Any]:
 
 def _validate_cell_ref(ref: str) -> str:
     """验证并规范化单元格引用（如 A1, B2, AA10）。"""
-    match = re.match(r"^([A-Za-z]{1,3})(\d+)$", ref)
+    match = re.fullmatch(r"([A-Za-z]{1,3})([0-9]+)", ref)
     if not match:
         raise ValueError(f"无效的单元格引用: {ref}。请使用如 A1、B2、AA10 的格式。")
     col = match.group(1).upper()
     row = int(match.group(2))
+    if not 1 <= row <= 1048576 or _col_to_num(col) > 16384:
+        raise ValueError(f"单元格超出工作表范围: {ref}")
     return f"{col}{row}"
 
 
